@@ -492,6 +492,7 @@ function buildCandidates(chainName, env) {
   for (const group of buildGroups(chainName, env)) {
     for (const target of orderGroup(group, env)) {
       if (!env[PROVIDERS[target.provider].keyEnv]) continue;
+      if (String(env.DISABLED_PROVIDERS || "").toLowerCase().split(",").map(s => s.trim()).includes(target.provider)) continue;
       (isCooling(target) ? cooling : ready).push(target);
     }
   }
