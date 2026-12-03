@@ -19,7 +19,7 @@ const HEAVY_CHAIN = "heavy";
 const VISION_CHAIN = "vision";
 
 const ATTEMPT_TIMEOUT_MS = 45000; // fotoana avela isaky ny AI iray
-const MAX_ATTEMPTS = 6;           // AI hafa farafahabetsany andramana isaky ny fangatahana
+const MAX_ATTEMPTS = 8;           // AI hafa farafahabetsany andramana isaky ny fangatahana
 
 const PROVIDERS = {
   groq: {
@@ -60,6 +60,16 @@ const PROVIDERS = {
     keyEnv: "OPENROUTER_API_KEY",
     tokenParam: "max_tokens"
   },
+    axforge: {
+    kind: "openai",
+    url: "https://api.axforge.ai/v1/chat/completions",
+    keyEnv: "AXFORGE_API_KEY",
+    tokenParam: "max_tokens"
+  },
+  workersai: {
+    kind: "workersai",
+    keyEnv: "AI"
+  },
   anthropic: {
     kind: "anthropic",
     url: "https://api.anthropic.com/v1/messages",
@@ -95,6 +105,10 @@ function buildGroups(name, env) {
   const openaiHeavy = m("OPENAI_MODEL_HEAVY", "gpt-5.4-mini");
   const claudeLight = m("ANTHROPIC_MODEL_LIGHT", "claude-haiku-5-5");
   const claudeHeavy = m("ANTHROPIC_MODEL_HEAVY", "claude-sonnet-5-5");
+  const axforgeLight = m("AXFORGE_MODEL_LIGHT", "qwen3.8-27b");
+  const axforgeHeavy = m("AXFORGE_MODEL_HEAVY", "qwen3.8-27b");
+  const workersaiLight = m("WORKERSAI_MODEL_LIGHT", "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  const workersaiHeavy = m("WORKERSAI_MODEL_HEAVY", "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
 
   // Sary: Groq aloha, avy eo ireo hafa (OpenRouter tsy ampiasaina ho an'ny sary)
   if (name === "vision") {
@@ -108,6 +122,8 @@ function buildGroups(name, env) {
   // Raharaha mavesatra
   if (name === "heavy") {
     return [
+      [t("axforge", axforgeHeavy)],
+      [t("workersai", workersaiHeavy)],
       [t("groq", MODEL_HEAVY)],
       [t("groq", MODEL_SECOND)],
       [t("groq", MODEL_LIGHT)],
@@ -120,6 +136,8 @@ function buildGroups(name, env) {
 
   // Raharaha maivana
   return [
+    [t("axforge", axforgeLight)],
+    [t("workersai", workersaiLight)],
     [t("groq", MODEL_LIGHT)],
     [t("groq", MODEL_HEAVY)],
     [t("groq", MODEL_SECOND)],
@@ -466,7 +484,60 @@ async function callAnthropic(target, payload, env) {
   };
 }
 
+async function callWorkersAI(target, payload, env) {
+  if (!env.AI || typeof env.AI.run !== "function") {
+    throw new ProviderError("Workers AI binding (AI) tsy hita", 500);
+  }
+
+  const messages = mergeSystem(payload.messages).map(m => ({
+    role: m.role,
+    content: textOf(m.content)
+  }));
+
+  const body = { messages };
+
+  if (typeof payload.temperature === "number") body.temperature = payload.temperature;
+  if (payload.max_completion_tokens) body.max_tokens = payload.max_completion_tokens;
+
+  let data;
+
+  try {
+    data = await env.AI.run(target.model, body);
+  } catch (error) {
+    const text = String(error?.message || error || "Workers AI error").slice(0, 300);
+    const exhausted = /daily|allocation|neurons|4006/i.test(text);
+    throw new ProviderError(text, exhausted ? 402 : 500);
+  }
+
+  const answer =
+    typeof data === "string"
+      ? data
+      : typeof data?.response === "string"
+        ? data.response
+        : data?.choices?.[0]?.message?.content;
+
+  if (typeof answer !== "string" || !answer.trim()) {
+    throw new ProviderError("Empty answer", 502);
+  }
+
+  const usage = data?.usage || {};
+
+  return {
+    answer: answer.trim(),
+    model: "workersai/" + target.model,
+    usage: {
+      prompt_tokens: Number(usage.prompt_tokens || 0),
+      completion_tokens: Number(usage.completion_tokens || 0),
+      total_tokens: Number(usage.total_tokens || 0)
+    }
+  };
+}
+
 function callProvider(target, payload, env) {
+  if (PROVIDERS[target.provider].kind === "workersai") {
+    return callWorkersAI(target, payload, env);
+  }
+
   return PROVIDERS[target.provider].kind === "anthropic"
     ? callAnthropic(target, payload, env)
     : callOpenAICompat(target, payload, env);
