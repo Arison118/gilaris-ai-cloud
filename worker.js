@@ -497,7 +497,7 @@ async function callWorkersAI(target, payload, env) {
   const body = { messages };
 
   if (typeof payload.temperature === "number") body.temperature = payload.temperature;
-  if (payload.max_completion_tokens) body.max_tokens = payload.max_completion_tokens;
+  if (payload.max_completion_tokens) body.max_tokens = Math.max(Number(payload.max_completion_tokens) || 0, 2500);
 
   let data;
 
