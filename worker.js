@@ -85,8 +85,8 @@ function buildGroups(name, env) {
 
   const openrouterLight = m("OPENROUTER_MODEL_LIGHT", "openrouter/free");
   const openrouterHeavy = m("OPENROUTER_MODEL_HEAVY", "openrouter/free");
-  const geminiLight = m("GEMINI_MODEL_LIGHT", "gemini-3.8-flash");
-  const geminiHeavy = m("GEMINI_MODEL_HEAVY", "gemini-3.8-flash");
+  const geminiLight = m("GEMINI_MODEL_LIGHT", "gemini-flash-lite-latest");
+  const geminiHeavy = m("GEMINI_MODEL_HEAVY", "gemini-flash-latest");
   const mistralLight = m("MISTRAL_MODEL_LIGHT", "mistral-small-latest");
   const mistralHeavy = m("MISTRAL_MODEL_HEAVY", "mistral-large-latest");
   const deepseekLight = m("DEEPSEEK_MODEL_LIGHT", "deepseek-v4-flash");
