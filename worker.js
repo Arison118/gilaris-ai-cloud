@@ -122,12 +122,12 @@ function buildGroups(name, env) {
   // Raharaha mavesatra
   if (name === "heavy") {
     return [
-      [t("axforge", axforgeHeavy)],
-      [t("workersai", workersaiHeavy)],
       [t("groq", MODEL_HEAVY)],
       [t("groq", MODEL_SECOND)],
       [t("groq", MODEL_LIGHT)],
       [t("gemini", geminiHeavy), t("mistral", mistralHeavy)],
+      [t("axforge", axforgeHeavy)],
+      [t("workersai", workersaiHeavy)],
       [t("openrouter", openrouterHeavy)],
       [t("deepseek", deepseekHeavy)],
       [t("openai", openaiHeavy), t("anthropic", claudeHeavy)]
@@ -136,12 +136,12 @@ function buildGroups(name, env) {
 
   // Raharaha maivana
   return [
-    [t("axforge", axforgeLight)],
-    [t("workersai", workersaiLight)],
     [t("groq", MODEL_LIGHT)],
     [t("groq", MODEL_HEAVY)],
     [t("groq", MODEL_SECOND)],
     [t("gemini", geminiLight), t("mistral", mistralLight)],
+    [t("axforge", axforgeLight)],
+    [t("workersai", workersaiLight)],
     [t("openrouter", openrouterLight)],
     [t("deepseek", deepseekLight)],
     [t("openai", openaiLight), t("anthropic", claudeLight)]
