@@ -2275,9 +2275,11 @@ async function answerText(message, history, env, plain = false) {
   // Prompt court, sans personnalité ni recherche web => beaucoup moins de tokens.
   if (plain) {
     const needsMath = /(fraction|[eé]quation|maths?|physique|kajy|calcul|professeur patient)/i.test(message);
-    const profile = pickModelProfile(message, false, false);
+    const profile = pickModelProfile(message, true, false);
+    const lightTask = /(donne UNIQUEMENT la traduction|résume fidèlement|écris UNIQUEMENT le texte demandé)/i.test(message);
+    const chain = lightTask ? LIGHT_CHAIN : profile.chain;
 
-    const result = await groqWithFallback(profile.chain, {
+    const result = await groqWithFallback(chain, {
       messages: [
         { role: "system", content: PLAIN_PROMPT },
         { role: "user", content: message }
