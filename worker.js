@@ -2963,9 +2963,7 @@ async function checkAdmin(request, env) {
   return { ok: true };
 }
 
-export default {
-
-  // Fampitahana code tsy miankina amin'ny fotoana (SHA-256 + XOR)
+// Fampitahana code tsy miankina amin'ny fotoana (SHA-256 + XOR)
 async function sameSecret(a, b) {
   const enc = new TextEncoder();
 
@@ -2982,7 +2980,10 @@ async function sameSecret(a, b) {
 
   return diff === 0;
 }
+
+export default {
   async fetch(request, env, ctx) {
+
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
 
