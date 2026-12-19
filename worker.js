@@ -2548,7 +2548,7 @@ async function answerText(message, history, env, plain = false) {
 // MAIN WORKER — ROUTES
 // ============================================================
 
-export default {
+const gilarisHandler = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
@@ -2837,3 +2837,191 @@ export default {
   }
 };
     
+// ============================================================
+// SÉCURITÉ ADMIN — Supabase Auth + CORS mafy
+// Ny admin ihany no afaka mampiasa ny GILARIS AI
+// ============================================================
+
+const AUTH_CACHE = new Map();
+const AUTH_CACHE_MS = 60 * 1000;
+
+function secureHeaders(origin) {
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin"
+  };
+}
+
+function denyResponse(status, message, origin) {
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  };
+
+  if (origin) {
+    Object.assign(headers, secureHeaders(origin));
+  }
+
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers
+  });
+}
+
+async function checkAdmin(request, env) {
+  const supabaseUrl = envText(env, "SUPABASE_URL", "").replace(/\/+$/, "");
+  const anonKey = envText(env, "SUPABASE_ANON_KEY", "");
+  const adminId = envText(env, "ADMIN_USER_ID", "");
+
+  // Raha tsy feno ny configuration dia mikatona ny rehetra (fail closed)
+  if (!supabaseUrl || !anonKey || !adminId) {
+    return {
+      ok: false,
+      status: 503,
+      message: "Tsy feno ny fametrahana ny fiarovana admin."
+    };
+  }
+
+  const header = request.headers.get("Authorization") || "";
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  const token = match ? match[1].trim() : "";
+
+  if (!token || token.length > 4096) {
+    return {
+      ok: false,
+      status: 401,
+      message: "Mila miditra aloha ianao."
+    };
+  }
+
+  const now = Date.now();
+  const cached = AUTH_CACHE.get(token);
+
+  if (cached && cached.until > now) {
+    return { ok: true };
+  }
+
+  let response;
+
+  try {
+    response = await fetch(supabaseUrl + "/auth/v1/user", {
+      method: "GET",
+      headers: {
+        apikey: anonKey,
+        Authorization: "Bearer " + token
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      message: "Tsy azo nojerena ny fidirana amin'izao fotoana izao."
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: 401,
+      message: "Tsy mety na lany andro ny fidirana. Midira indray."
+    };
+  }
+
+  let user;
+
+  try {
+    user = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: 401,
+      message: "Tsy mety ny fidirana."
+    };
+  }
+
+  if (!user || user.id !== adminId) {
+    return {
+      ok: false,
+      status: 403,
+      message: "Ny admin ihany no afaka mampiasa ny GILARIS AI."
+    };
+  }
+
+  if (AUTH_CACHE.size > 50) {
+    for (const [key, value] of AUTH_CACHE) {
+      if (value.until <= now) AUTH_CACHE.delete(key);
+    }
+    if (AUTH_CACHE.size > 50) AUTH_CACHE.clear();
+  }
+
+  AUTH_CACHE.set(token, { until: now + AUTH_CACHE_MS });
+
+  return { ok: true };
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const origin = request.headers.get("Origin") || "";
+
+    const allowedOrigins = envText(env, "ALLOWED_ORIGINS", "")
+      .split(",")
+      .map(item => item.trim().replace(/\/+$/, ""))
+      .filter(Boolean);
+
+    const originOk = Boolean(origin) && allowedOrigins.includes(origin);
+
+    // CORS preflight
+    if (request.method === "OPTIONS") {
+      if (!originOk) {
+        return new Response(null, { status: 403 });
+      }
+
+      return new Response(null, {
+        status: 204,
+        headers: secureHeaders(origin)
+      });
+    }
+
+    // Navigateur avy amin'ny tranokala tsy ekena
+    if (origin && !originOk) {
+      return denyResponse(403, "Tsy ekena ity toerana ity.", "");
+    }
+
+    // /health ihany no publika
+    if (url.pathname !== "/health") {
+      const auth = await checkAdmin(request, env);
+
+      if (!auth.ok) {
+        return denyResponse(
+          auth.status,
+          auth.message,
+          originOk ? origin : ""
+        );
+      }
+    }
+
+    const response = await gilarisHandler.fetch(request, env, ctx);
+
+    // Soloina ny CORS "*" an'ny kaody taloha
+    const out = new Response(response.body, response);
+
+    for (const name of [...out.headers.keys()]) {
+      if (name.toLowerCase().startsWith("access-control-")) {
+        out.headers.delete(name);
+      }
+    }
+
+    if (originOk) {
+      for (const [key, value] of Object.entries(secureHeaders(origin))) {
+        out.headers.set(key, value);
+      }
+    }
+
+    return out;
+  }
+};
