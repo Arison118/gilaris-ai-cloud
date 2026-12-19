@@ -2992,8 +2992,12 @@ export default {
       return denyResponse(403, "Tsy ekena ity toerana ity.", "");
     }
 
+     // ADMIN_ONLY="false" : tsy mila token admin
+    const adminOnly =
+      envText(env, "ADMIN_ONLY", "true").toLowerCase() !== "false";
+
     // /health ihany no publika
-    if (url.pathname !== "/health") {
+    if (adminOnly && url.pathname !== "/health") {
       const auth = await checkAdmin(request, env);
 
       if (!auth.ok) {
