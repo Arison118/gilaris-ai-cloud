@@ -2849,7 +2849,7 @@ function secureHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Gilaris-Key",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
@@ -2964,6 +2964,24 @@ async function checkAdmin(request, env) {
 }
 
 export default {
+
+  // Fampitahana code tsy miankina amin'ny fotoana (SHA-256 + XOR)
+async function sameSecret(a, b) {
+  const enc = new TextEncoder();
+
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(String(a))),
+    crypto.subtle.digest("SHA-256", enc.encode(String(b)))
+  ]);
+
+  const x = new Uint8Array(ha);
+  const y = new Uint8Array(hb);
+  let diff = 0;
+
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+
+  return diff === 0;
+}
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
@@ -2996,6 +3014,30 @@ export default {
     const adminOnly =
       envText(env, "ADMIN_ONLY", "true").toLowerCase() !== "false";
 
+    // FIAROVANA CODE FIDIRANA : ny code marina ihany no mamaly (ACCESS_CODE)
+    if (url.pathname !== "/health") {
+      const accessCode = envText(env, "ACCESS_CODE", "");
+
+      if (accessCode) {
+        const sentKey = request.headers.get("X-Gilaris-Key") || "";
+
+        if (!(await sameSecret(sentKey, accessCode))) {
+          return denyResponse(
+            401,
+            "Code d'accès invalide.",
+            originOk ? origin : ""
+          );
+        }
+      } else if (!adminOnly) {
+        // Fail closed : tsy misy ACCESS_CODE dia mikatona ny rehetra
+        return denyResponse(
+          503,
+          "Tsy feno ny fametrahana ny fiarovana.",
+          originOk ? origin : ""
+        );
+      }
+    }
+    
     // /health ihany no publika
     if (adminOnly && url.pathname !== "/health") {
       const auth = await checkAdmin(request, env);
