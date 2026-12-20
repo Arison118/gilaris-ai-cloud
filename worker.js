@@ -2992,7 +2992,13 @@ export default {
       .map(item => item.trim().replace(/\/+$/, ""))
       .filter(Boolean);
 
-    const originOk = Boolean(origin) && allowedOrigins.includes(origin);
+        // ALLOW_LOCALHOST="true" : avela ny http://localhost:PORT sy http://127.0.0.1:PORT (Acode, fitsapana)
+    const allowLocal =
+      envText(env, "ALLOW_LOCALHOST", "false").toLowerCase() === "true" &&
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin);
+
+    const originOk =
+      Boolean(origin) && (allowedOrigins.includes(origin) || allowLocal);
 
     // CORS preflight
     if (request.method === "OPTIONS") {
