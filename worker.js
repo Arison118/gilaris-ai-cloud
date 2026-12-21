@@ -1914,7 +1914,8 @@ async function tavilySearch(query, env, topic) {
       search_depth: "basic",
       max_results: 4,
       topic: topic,
-      include_published_date: true
+      include_published_date: true,
+      exclude_domains: ["tiktok.com", "linkedin.com", "instagram.com"]
     };
 
     if (topic === "news") body.time_range = "year";
@@ -1991,6 +1992,17 @@ function buildSearchContext(results, query) {
     ).join("\n")
   );
  }
+
+const PRO_RULES =
+  "FITSIPIKA LEHIBE (manan-danja kokoa noho ireo fitsipika momba ny fomba etsy ambony): " +
+  "1) Valio mivantana amin'ny fehezanteny voalohany ny fanontaniana, avy eo hazavao. " +
+  "2) Ny halavan'ny valiny dia araka ny fanontaniana: fohy raha tsotra, lalina raha sarotra. " +
+  "3) Fahamarinana aloha: aza mamorona daty, anarana, teny nalaina, etimolojia na loharano. Raha tsy azo antoka dia lazao mazava. " +
+  "4) Raha diso ny zavatra lazain'ny mpampiasa dia ahitsio amim-panajana, aza manaiky fotsiny. " +
+  "5) Matihanina sy mafana fo: aza midera tsy misy antony, aza miarahaba indray raha efa mitohy ny resaka, emoji iray monja raha mety. " +
+  "6) Teny malagasy madio sy tsotra; aza mandika ara-bakiteny avy amin'ny teny vahiny. " +
+  "7) Raha kolontsaina malagasy no resahina, manomeza ohabolana iray raha tena fantatrao marina. " +
+  "8) Raha tsy mazava ny fangatahana dia fanontaniana iray monja no apetraho.";
 
 // ============================================================
 // FITSIPIKA MAFANA SY TOETR'ANDRO MARINA (ADD-ON)
@@ -2891,7 +2903,8 @@ async function prepareChat(message, history, env, opts = {}) {
     { role: "system", content: SYSTEM_PROMPT },
     { role: "system", content: WARM_RULES },
     { role: "system", content: EXTRA_RULES },
-    { role: "system", content: STYLE_RULES }
+    { role: "system", content: STYLE_RULES },
+    { role: "system", content: PRO_RULES }
   ];
 
   const topicText =
