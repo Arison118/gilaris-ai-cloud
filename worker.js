@@ -2545,6 +2545,636 @@ async function answerText(message, history, env, plain = false) {
 }
 
 // ============================================================
+// STREAMING (SSE) — /api/chat-stream
+// Valiny miseho miandalana (toa an'i Claude) + "Réflexion" + loharano
+// Failover mitovy amin'ny /api/chat. Tsy manova ny /api/chat.
+// ============================================================
+
+const STREAM_IDLE_MS = 40000;                  // fotoana avela eo anelanelan'ny sombin-tsoratra roa
+const STREAM_THINK_MAX = 6000;                 // fetra ho an'ny "Réflexion" alefa any amin'ny mpampiasa
+const STREAM_USAGE_OK = new Set(["groq", "openai", "openrouter", "deepseek"]);
+
+function sseLine(event, data) {
+  return "event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n";
+}
+
+// Lanjan'ny faran'ny soratra izay mety ho fiandohan'ny tag
+function partialTail(buf, tag) {
+  for (let n = Math.min(tag.length - 1, buf.length); n > 0; n--) {
+    if (tag.startsWith(buf.slice(-n))) return n;
+  }
+  return 0;
+}
+
+// Mamadika ny <think>…</think> ho "think" fa tsy ho valiny
+class ThinkFilter {
+  constructor() {
+    this.buf = "";
+    this.inThink = false;
+  }
+
+  push(text) {
+    const out = [];
+    this.buf += text;
+
+    while (this.buf) {
+      const tag = this.inThink ? "</think>" : "<think>";
+      const at = this.buf.indexOf(tag);
+      const type = this.inThink ? "think" : "delta";
+
+      if (at === -1) {
+        const keep = partialTail(this.buf, tag);
+        const emit = this.buf.slice(0, this.buf.length - keep);
+
+        if (emit) out.push({ type, text: emit });
+        this.buf = this.buf.slice(this.buf.length - keep);
+        break;
+      }
+
+      if (at > 0) out.push({ type, text: this.buf.slice(0, at) });
+
+      this.buf = this.buf.slice(at + tag.length);
+      this.inThink = !this.inThink;
+    }
+
+    return out;
+  }
+
+  flush() {
+    const text = this.buf;
+    this.buf = "";
+
+    return text
+      ? [{ type: this.inThink ? "think" : "delta", text }]
+      : [];
+  }
+}
+
+function buildOpenAIBody(target, payload, env) {
+  const provider = PROVIDERS[target.provider];
+
+  const body = {
+    model: target.model,
+    messages: mergeSystem(payload.messages)
+  };
+
+  if (!provider.noTemperature && typeof payload.temperature === "number") {
+    body.temperature = payload.temperature;
+  }
+
+  if (payload.max_completion_tokens) {
+    body[provider.tokenParam] = payload.max_completion_tokens;
+  }
+
+  if (payload.reasoning_effort) {
+    const gptOssOnGroq = target.provider === "groq" && target.model.includes("gpt-oss");
+    const gemini = target.provider === "gemini";
+    const openaiReasoning = target.provider === "openai" && /^(gpt-5|o\d)/.test(target.model);
+
+    if (gptOssOnGroq || gemini || openaiReasoning) {
+      body.reasoning_effort = payload.reasoning_effort;
+    }
+  }
+
+  if (target.provider === "deepseek") {
+    body.thinking = { type: envText(env, "DEEPSEEK_THINKING", "disabled") };
+  }
+
+  return body;
+}
+
+function readWithIdle(reader, ms) {
+  let timer;
+
+  const idle = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new ProviderError("Stream timeout", 408)),
+      ms
+    );
+  });
+
+  return Promise.race([reader.read(), idle]).finally(() => clearTimeout(timer));
+}
+
+// Stream avy amin'ny AI "openai-compatible" (Groq, Gemini, Mistral...)
+async function streamOpenAICompat(target, payload, env, emit) {
+  const provider = PROVIDERS[target.provider];
+  const body = buildOpenAIBody(target, payload, env);
+
+  body.stream = true;
+
+  if (STREAM_USAGE_OK.has(target.provider)) {
+    body.stream_options = { include_usage: true };
+  }
+
+  const controller = new AbortController();
+  const connectTimer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
+
+  let response;
+
+  try {
+    response = await fetch(provider.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + env[provider.keyEnv],
+        "User-Agent": "GILARIS-AI/1.0"
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+  } catch (error) {
+    clearTimeout(connectTimer);
+    const timeout = error?.name === "AbortError" || error?.name === "TimeoutError";
+    throw new ProviderError(timeout ? "Timeout" : "Network error", timeout ? 408 : 0);
+  }
+
+  clearTimeout(connectTimer);
+
+  if (!response.ok) {
+    const raw = await response.text().catch(() => "");
+    let data = null;
+
+    try { data = JSON.parse(raw); } catch { data = null; }
+
+    throw new ProviderError(
+      String(data?.error?.message || data?.message || raw.slice(0, 200) || "Unknown error").slice(0, 300),
+      response.status,
+      parseFloat(response.headers.get("retry-after")) || 0
+    );
+  }
+
+  if (!response.body) throw new ProviderError("No stream", 502);
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const filter = new ThinkFilter();
+
+  let buffer = "";
+  let sentText = false;
+  let thinkChars = 0;
+  let usage = null;
+  let modelName = "";
+
+  const forward = event => {
+    if (event.type === "delta") {
+      sentText = true;
+      emit(event);
+    } else if (thinkChars < STREAM_THINK_MAX) {
+      thinkChars += event.text.length;
+      emit(event);
+    }
+  };
+
+  const handleData = data => {
+    let json;
+
+    try { json = JSON.parse(data); } catch { return; }
+
+    if (json.model) modelName = json.model;
+
+    const u = json.usage || json.x_groq?.usage;
+
+    if (u) {
+      usage = {
+        prompt_tokens: Number(u.prompt_tokens || 0),
+        completion_tokens: Number(u.completion_tokens || 0),
+        total_tokens: Number(u.total_tokens || 0)
+      };
+    }
+
+    const delta = json.choices?.[0]?.delta;
+    if (!delta) return;
+
+    const reasoning = delta.reasoning || delta.reasoning_content;
+
+    if (typeof reasoning === "string" && reasoning) {
+      forward({ type: "think", text: reasoning });
+    }
+
+    if (typeof delta.content === "string" && delta.content) {
+      filter.push(delta.content).forEach(forward);
+    }
+  };
+
+  try {
+    for (;;) {
+      const { done, value } = await readWithIdle(reader, STREAM_IDLE_MS);
+
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+
+      let at;
+
+      while ((at = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, at).replace(/\r$/, "");
+        buffer = buffer.slice(at + 1);
+
+        if (!line.startsWith("data:")) continue;
+
+        const data = line.slice(5).trim();
+
+        if (data === "[DONE]") continue;
+        if (data) handleData(data);
+      }
+    }
+
+    filter.flush().forEach(forward);
+  } catch (error) {
+    try { reader.cancel(); } catch {}
+
+    const failure = error instanceof ProviderError
+      ? error
+      : new ProviderError(String(error?.message || "Stream error"), 502);
+
+    failure.partial = sentText;
+    throw failure;
+  }
+
+  if (!sentText) throw new ProviderError("Empty answer", 502);
+
+  return {
+    model: target.provider + "/" + (modelName || target.model),
+    usage
+  };
+}
+
+// Failover ho an'ny stream (mitovy amin'ny aiWithFallback)
+async function streamWithFallback(chainName, payload, env, emit) {
+  const candidates = buildCandidates(chainName, env).slice(0, MAX_ATTEMPTS);
+
+  if (!candidates.length) {
+    throw new APIError(
+      "Tsy mbola voapetraka ny API key ho an'ny AI (GROQ_API_KEY, GEMINI_API_KEY, MISTRAL_API_KEY...).",
+      500
+    );
+  }
+
+  for (const target of candidates) {
+    try {
+      if (PROVIDERS[target.provider].kind === "openai") {
+        return await streamOpenAICompat(target, payload, env, emit);
+      }
+
+      // Anthropic / Workers AI : valiny feno, alefa ho sombin-tsoratra
+      const result = await callProvider(target, payload, env);
+      const text = result.answer.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+
+      for (let i = 0; i < text.length; i += 40) {
+        emit({ type: "delta", text: text.slice(i, i + 40) });
+      }
+
+      return { model: result.model, usage: result.usage };
+    } catch (error) {
+      // Efa nisy soratra nalefa : tsy azo atao ny mifindra amin'ny AI hafa
+      if (error?.partial) throw error;
+
+      markFailed(target, error);
+
+      console.warn(
+        "[GILARIS STREAM FAILOVER]",
+        target.provider,
+        target.model,
+        error?.status || 0,
+        String(error?.message || "").slice(0, 120)
+      );
+    }
+  }
+
+  throw new APIError(
+    "Reraka ny AI rehetra amin'izao fotoana izao. Andramo indray afaka kelikely.",
+    503
+  );
+}
+
+// Manomana ny hafatra, ny fikarohana web, ny toetr'andro, ny sary...
+// opts.webSearch : true = terena, false = esorina, undefined = automatique
+async function prepareChat(message, history, env, opts = {}) {
+  const status = typeof opts.status === "function" ? opts.status : () => {};
+
+  const meta = {
+    searched: false,
+    searchQuery: "",
+    sources: [],
+    images: [],
+    generatedImage: null
+  };
+
+  const forced = opts.webSearch === true;
+
+  if (!forced && opts.webSearch !== false && isSimpleChat(message)) {
+    const quick = [{ role: "system", content: TINY_PROMPT }];
+
+    for (const item of history.slice(-2)) {
+      if (
+        (item?.role === "user" || item?.role === "assistant") &&
+        typeof item?.content === "string"
+      ) {
+        quick.push({ role: item.role, content: item.content.slice(0, 500) });
+      }
+    }
+
+    quick.push({ role: "user", content: message });
+
+    return {
+      messages: quick,
+      chain: LIGHT_CHAIN,
+      params: { temperature: 0.7, reasoning_effort: "low", max_completion_tokens: 700 },
+      meta
+    };
+  }
+
+  const chatOnly = !forced && isSmallTalk(message);
+
+  const messages = [
+    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: WARM_RULES },
+    { role: "system", content: EXTRA_RULES },
+    { role: "system", content: STYLE_RULES }
+  ];
+
+  const topicText =
+    message + " " +
+    history.slice(-2).map(h => String(h?.content || "").slice(0, 300)).join(" ");
+
+  if (/(praiminisitra|premier\s+ministre|prime\s+minister|filoha|pr[eé]sident|minisitra|ministre)/i.test(topicText)) {
+    messages.push({ role: "system", content: FACT_RULES });
+  }
+
+  if (AUTHOR_RE.test(topicText) || getLocalAuthorContext(topicText)) {
+    messages.push({ role: "system", content: AUTHOR_RULES });
+  }
+
+  for (const item of history.slice(chatOnly ? -4 : -8)) {
+    const role = item?.role;
+    const content = item?.content;
+
+    if ((role === "user" || role === "assistant") && typeof content === "string") {
+      messages.push({ role, content: content.slice(0, role === "user" ? 12000 : 4000) });
+    }
+  }
+
+  const weatherContext = chatOnly ? null : await getWeatherContext(message);
+
+  if (weatherContext) {
+    messages.push({ role: "system", content: weatherContext });
+  }
+
+  const wantSearch =
+    forced ||
+    (opts.webSearch !== false && (needsWebSearch(message) || AUTHOR_RE.test(message)));
+
+  if ((!chatOnly || forced) && !weatherContext && wantSearch) {
+    status("search");
+
+    meta.searchQuery = await makeSearchQuery(message, history, env);
+
+    const results = await webSearch(meta.searchQuery, env, NEWS_RE.test(message));
+
+    if (results) {
+      messages.push({
+        role: "system",
+        content: buildSearchContext(results, meta.searchQuery)
+      });
+
+      meta.searched = true;
+
+      meta.sources = results
+        .filter(item => /^https?:\/\//i.test(item.url))
+        .map(item => ({ title: item.title, url: item.url }));
+    }
+  }
+
+  if (!weatherContext && AUTHOR_RE.test(message)) {
+    const wikiContext = await getAuthorWiki(meta.searchQuery || message);
+
+    if (wikiContext) messages.push({ role: "system", content: wikiContext });
+  }
+
+  if (!chatOnly && IMAGE_SEARCH_RE.test(message) && !isImageGenerationRequest(message)) {
+    meta.images = await commonsImageSearch(meta.searchQuery || message);
+  }
+
+  if (isImageGenerationRequest(message)) {
+    status("image");
+
+    const imagePrompt = await makeImagePrompt(message, env);
+    meta.generatedImage = await generateImage(imagePrompt, env);
+
+    messages.push({
+      role: "system",
+      content:
+        "L'image demandée a DÉJÀ été générée et s'affiche automatiquement sous ta réponse. " +
+        "Ne dis JAMAIS que tu ne peux pas afficher ou créer d'images, et ne donne PAS de prompt à copier. " +
+        "Réponds en 1 à 2 phrases courtes, dans la langue de l'utilisateur, pour présenter l'image " +
+        "(sujet, ambiance) et propose d'ajuster si besoin."
+    });
+  }
+
+  const localAuthors = getLocalAuthorContext(message);
+
+  if (localAuthors) messages.push({ role: "system", content: localAuthors });
+
+  messages.push({ role: "user", content: message });
+
+  const profile = pickModelProfile(
+    message,
+    meta.searched,
+    Boolean(meta.generatedImage) || Boolean(weatherContext)
+  );
+
+  return {
+    messages,
+    chain: profile.chain,
+    params: {
+      temperature: profile.temperature,
+      reasoning_effort: profile.reasoning_effort,
+      max_completion_tokens: profile.max_completion_tokens
+    },
+    meta
+  };
+}
+
+const STREAM_HEADERS = {
+  "Content-Type": "text/event-stream; charset=utf-8",
+  "Cache-Control": "no-store, no-transform",
+  "X-Accel-Buffering": "no"
+};
+
+async function handleChatStream(request, env, ctx) {
+  const raw = await request.text();
+
+  if (new TextEncoder().encode(raw).length > MAX_BODY) {
+    return jsonResponse(413, { error: "Mihoatra ny fetra 15 MB ny fangatahana." });
+  }
+
+  let payload;
+
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return jsonResponse(400, { error: "Tsy ara-dalàna ny JSON nalefa." });
+  }
+
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return jsonResponse(400, { error: "Tsy mety ny endriky ny fangatahana." });
+  }
+
+  const message = typeof payload.message === "string" ? payload.message.trim() : "";
+  const image = payload.image;
+  const history = Array.isArray(payload.history) ? payload.history : [];
+
+  const webSearchFlag =
+    payload.webSearch === true ? true : payload.webSearch === false ? false : undefined;
+
+  if (image) {
+    try {
+      extractImage(image);
+    } catch (error) {
+      return jsonResponse(error instanceof APIError ? error.status : 400, {
+        error: error?.message || "Sary tsy mety."
+      });
+    }
+  } else if (!message) {
+    return jsonResponse(400, { error: "Tsy misy hafatra na sary nalefa." });
+  }
+
+  let quota;
+  const reservationId = crypto.randomUUID();
+
+  try {
+    quota = getQuotaStub(env);
+
+    const reservation = await quota.reserve(reservationId);
+
+    if (!reservation.allowed) {
+      return jsonResponse(429, {
+        error: "Efa tratra ny fetra 5 000 fangatahana mahomby ao anatin'ny 24 ora.",
+        quota: {
+          limit: reservation.limit,
+          used: reservation.used,
+          remaining: reservation.remaining
+        }
+      });
+    }
+  } catch (error) {
+    return jsonResponse(error instanceof APIError ? error.status : 502, {
+      error: error?.message || "Nisy olana tsy fantatra."
+    });
+  }
+
+  const encoder = new TextEncoder();
+  const { readable, writable } = new TransformStream();
+  const writer = writable.getWriter();
+
+  const send = (event, data) =>
+    writer.write(encoder.encode(sseLine(event, data))).catch(() => {});
+
+  const job = (async () => {
+    let released = false;
+
+    const release = async () => {
+      if (released) return;
+      released = true;
+
+      try { await quota.release(reservationId); } catch (e) {
+        console.error("[GILARIS QUOTA RELEASE ERROR]", e);
+      }
+    };
+
+    try {
+      await send("open", { ok: true });
+
+      let result;
+      let meta = { sources: [], images: [], generatedImage: null, searched: false, searchQuery: "" };
+      let promptChars = message.length;
+      let answerChars = 0;
+
+      if (image) {
+        const analyzed = await analyzeImage(image, env);
+        await send("delta", { text: analyzed.reply });
+        answerChars = analyzed.reply.length;
+        result = { model: analyzed.models.join(","), usage: analyzed.usage, calls: analyzed.groq_api_calls };
+      } else {
+        const prepared = await prepareChat(message, history, env, {
+          webSearch: webSearchFlag,
+          status: name => send("status", { name })
+        });
+
+        meta = prepared.meta;
+
+        await send("meta", {
+          sources: meta.sources,
+          images: Array.isArray(meta.images) ? meta.images : [],
+          generatedImage: meta.generatedImage || null,
+          searched: meta.searched,
+          searchQuery: meta.searchQuery
+        });
+
+        promptChars = prepared.messages.reduce(
+          (sum, m) => sum + String(typeof m.content === "string" ? m.content : "").length,
+          0
+        );
+
+        result = await streamWithFallback(
+          prepared.chain,
+          { messages: prepared.messages, ...prepared.params },
+          env,
+          event => {
+            if (event.type === "delta") answerChars += event.text.length;
+            send(event.type, { text: event.text });
+          }
+        );
+
+        result.calls = 1;
+      }
+
+      // Raha tsy nomen'ny provider ny usage dia tombanana (≈ 4 litera = 1 token)
+      const usage = result.usage || {
+        prompt_tokens: Math.ceil(promptChars / 4),
+        completion_tokens: Math.ceil(answerChars / 4),
+        total_tokens: Math.ceil((promptChars + answerChars) / 4)
+      };
+
+      const usageRecord = {
+        groq_api_calls: result.calls || 1,
+        prompt_tokens: usage.prompt_tokens,
+        completion_tokens: usage.completion_tokens,
+        total_tokens: usage.total_tokens,
+        models: [result.model]
+      };
+
+      let quotaResult = null;
+
+      try {
+        quotaResult = await quota.commit(reservationId, usageRecord);
+        released = true;
+      } catch (error) {
+        console.error("[GILARIS QUOTA COMMIT ERROR]", error);
+      }
+
+      await send("done", { usage: usageRecord, quota: quotaResult });
+    } catch (error) {
+      console.error("[GILARIS STREAM ERROR]", error?.message || error);
+
+      await release();
+
+      await send("error", {
+        error: error?.message || "Nisy olana tsy fantatra.",
+        partial: Boolean(error?.partial)
+      });
+    } finally {
+      await writer.close().catch(() => {});
+    }
+  })();
+
+  ctx.waitUntil(job);
+
+  return new Response(readable, { status: 200, headers: STREAM_HEADERS });
+}
+
+// ============================================================
 // MAIN WORKER — ROUTES
 // ============================================================
 
@@ -2657,6 +3287,10 @@ const gilarisHandler = {
         error: "Method tsy ekena."
       });
     }
+
+    if (url.pathname === "/api/chat-stream") {
+      return handleChatStream(request, env, ctx);
+        }
 
     if (url.pathname !== "/api/chat") {
       return jsonResponse(404, {
