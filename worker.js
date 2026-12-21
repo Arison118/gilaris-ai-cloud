@@ -2862,6 +2862,27 @@ async function streamWithFallback(chainName, payload, env, emit) {
   );
 }
 
+async function addKolontsaina(messages, message, env) {
+  const url = envText(env, "SUPABASE_URL", "").replace(/\/+$/, "");
+  const key = envText(env, "SUPABASE_ANON_KEY", "");
+  if (!url || !key) return;
+  try {
+    const res = await fetch(url + "/rest/v1/rpc/hikaroka_kolontsaina", {
+      method: "POST",
+      headers: { apikey: key, "Content-Type": "application/json" },
+      body: JSON.stringify({ fanontaniana: message })
+    });
+    if (!res.ok) return;
+    const rows = await res.json();
+    if (!rows.length) return;
+    messages.push({
+      role: "system",
+      content: "Ireto ny ohabolana voamarina. Mampiasà iray mifanaraka, aza mamorona hafa:\n" +
+        rows.map(r => "- " + r.lahatsoratra).join("\n")
+    });
+  } catch {}
+}
+
 // Manomana ny hafatra, ny fikarohana web, ny toetr'andro, ny sary...
 // opts.webSearch : true = terena, false = esorina, undefined = automatique
 async function prepareChat(message, history, env, opts = {}) {
@@ -2991,14 +3012,7 @@ async function prepareChat(message, history, env, opts = {}) {
 
   if (localAuthors) messages.push({ role: "system", content: localAuthors });
 
-    if (/fihavanana|fahendrena|kolon-?tsaina|fomban-?drazana|ohabolana/i.test(message)) {
-    messages.push({
-      role: "system",
-      content: "TSY MAINTSY asiana ohabolana iray mifanaraka ny valiny, misy fanazavana fohy. " +
-        "Ireto no azo antoka: 'Ny fanahy no maha-olona'; 'Hazo tokana tsy mba ala'; " +
-        "'Trano atsimo sy avaratra, izay tsy mahalen-kialofana'. Aza mamorona ohabolana hafa."
-    });
-    }
+  await addKolontsaina(messages, message, env);
 
   messages.push({ role: "user", content: message });
 
