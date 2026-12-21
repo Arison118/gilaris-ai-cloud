@@ -2991,6 +2991,15 @@ async function prepareChat(message, history, env, opts = {}) {
 
   if (localAuthors) messages.push({ role: "system", content: localAuthors });
 
+    if (/fihavanana|fahendrena|kolon-?tsaina|fomban-?drazana|ohabolana/i.test(message)) {
+    messages.push({
+      role: "system",
+      content: "TSY MAINTSY asiana ohabolana iray mifanaraka ny valiny, misy fanazavana fohy. " +
+        "Ireto no azo antoka: 'Ny fanahy no maha-olona'; 'Hazo tokana tsy mba ala'; " +
+        "'Trano atsimo sy avaratra, izay tsy mahalen-kialofana'. Aza mamorona ohabolana hafa."
+    });
+    }
+
   messages.push({ role: "user", content: message });
 
   const profile = pickModelProfile(
