@@ -2863,7 +2863,7 @@ async function streamWithFallback(chainName, payload, env, emit) {
 }
 
 async function addKolontsaina(messages, message, env) {
-  const url = envText(env, "SUPABASE_URL", "").replace(/\/+$/, "");
+  const url = envText(env, "SUPABASE_URL", "").replace(/\/(rest|auth)\/v1.*$/, "").replace(/\/+$/, "");
   const key = envText(env, "SUPABASE_ANON_KEY", "");
   if (!url || !key) return;
   try {
