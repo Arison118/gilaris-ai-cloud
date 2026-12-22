@@ -19,6 +19,7 @@ const HEAVY_CHAIN = "heavy";
 const VISION_CHAIN = "vision";
 
 const ATTEMPT_TIMEOUT_MS = 45000; // fotoana avela isaky ny AI iray
+const STREAM_CONNECT_MS = 15000; // 15s ihany no iandrasana ny AI hanomboka mamaly
 const MAX_ATTEMPTS = 8;           // AI hafa farafahabetsany andramana isaky ny fangatahana
 
 const PROVIDERS = {
@@ -2682,7 +2683,7 @@ async function streamOpenAICompat(target, payload, env, emit) {
   }
 
   const controller = new AbortController();
-  const connectTimer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
+  const connectTimer = setTimeout(() => controller.abort(), STREAM_CONNECT_MS);
 
   let response;
 
@@ -2870,7 +2871,8 @@ async function addKolontsaina(messages, message, env) {
     const res = await fetch(url + "/rest/v1/rpc/hikaroka_kolontsaina", {
       method: "POST",
       headers: { apikey: key, "Content-Type": "application/json" },
-      body: JSON.stringify({ fanontaniana: message })
+      body: JSON.stringify({ fanontaniana: message }),
+      signal: AbortSignal.timeout(5000)
     });
     if (!res.ok) {
       console.log("kolontsaina erreur", res.status, await res.text());
@@ -3136,6 +3138,13 @@ async function handleChatStream(request, env, ctx) {
       }
     };
 
+  // Famantarana isaky ny 5s mba tsy hanapahan'ny téléphone (150s farafahabetsany)
+    let pings = 0;
+    const heartbeat = setInterval(() => {
+      if (++pings > 30) clearInterval(heartbeat);
+      else send("ping", {});
+    }, 5000);
+
     try {
       await send("open", { ok: true });
 
@@ -3217,7 +3226,8 @@ async function handleChatStream(request, env, ctx) {
         error: error?.message || "Nisy olana tsy fantatra.",
         partial: Boolean(error?.partial)
       });
-    } finally {
+      } finally {
+      clearInterval(heartbeat);
       await writer.close().catch(() => {});
     }
   })();
