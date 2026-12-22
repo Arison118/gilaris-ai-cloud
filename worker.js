@@ -2879,8 +2879,18 @@ async function addKolontsaina(messages, message, env) {
     const rows = await res.json();
     console.log("kolontsaina rows", rows.length);
     if (!rows.length) return;
-    return "\n\n(Ampidiro ao amin'ny valiny ny iray amin'ireto ohabolana ireto, soraty tsy ovaina ary hazavao fohy: " +
-      rows.map(r => "«" + r.lahatsoratra + "»").join(" na ") + ")";
+    const famaritana = rows.filter(r => r.karazany === "famaritana").map(r => r.lahatsoratra);
+    const ohabolana = rows.filter(r => r.karazany !== "famaritana");
+    let out = "\n\n(";
+    if (famaritana.length) {
+      out += "Ampiasao ho famaritana: " + famaritana.join(" ") + " Aza mamaritra boribory. ";
+    }
+    if (ohabolana.length) {
+      out += "Ampidiro ao amin'ny valiny ny iray amin'ireto ohabolana ireto, soraty tsy ovaina ao anaty « »: " +
+        ohabolana.map(r => "«" + r.lahatsoratra + "»" + (r.hevitra ? " [hevitra: " + r.hevitra + "]" : "")).join(" na ") +
+        ". Raha misy hevitra dia ampiasao io fa aza mamolavola hafa; raha tsy misy hevitra dia aza manazava ny ohabolana. ";
+    }
+    return out.trim() + ")";
   } catch (e) {
     console.log("kolontsaina exception", e.message);
   }
