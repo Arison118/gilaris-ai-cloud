@@ -2861,7 +2861,7 @@ async function streamWithFallback(chainName, payload, env, emit) {
     503
   );
 }
-
+const KOLONTSAINA_RE = /ohabolana|oha-?pitenenana|hainteny|tenin-?drazana|fomban-?drazana|fihavanana|fahendrena/i;
 async function addKolontsaina(messages, message, env) {
   const url = envText(env, "SUPABASE_URL", "").replace(/\/(rest|auth)\/v1.*$/, "").replace(/\/+$/, "");
   const key = envText(env, "SUPABASE_ANON_KEY", "");
@@ -2962,7 +2962,9 @@ async function prepareChat(message, history, env, opts = {}) {
 
   const wantSearch =
     forced ||
-    (opts.webSearch !== false && (needsWebSearch(message) || AUTHOR_RE.test(message)));
+    (opts.webSearch !== false &&
+      (needsWebSearch(message) || AUTHOR_RE.test(message)) &&
+      !(KOLONTSAINA_RE.test(message) && !AUTHOR_RE.test(message)));
 
   if ((!chatOnly || forced) && !weatherContext && wantSearch) {
     status("search");
