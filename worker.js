@@ -2872,15 +2872,18 @@ async function addKolontsaina(messages, message, env) {
       headers: { apikey: key, "Content-Type": "application/json" },
       body: JSON.stringify({ fanontaniana: message })
     });
-    if (!res.ok) return;
+    if (!res.ok) {
+      console.log("kolontsaina erreur", res.status, await res.text());
+      return;
+    }
     const rows = await res.json();
+    console.log("kolontsaina rows", rows.length);
     if (!rows.length) return;
-    messages.push({
-      role: "system",
-      content: "Ireto ny ohabolana voamarina. Mampiasà iray mifanaraka, aza mamorona hafa:\n" +
-        rows.map(r => "- " + r.lahatsoratra).join("\n")
-    });
-  } catch {}
+    return "\n\n(Ampidiro ao amin'ny valiny ny iray amin'ireto ohabolana ireto, soraty tsy ovaina ary hazavao fohy: " +
+      rows.map(r => "«" + r.lahatsoratra + "»").join(" na ") + ")";
+  } catch (e) {
+    console.log("kolontsaina exception", e.message);
+  }
 }
 
 // Manomana ny hafatra, ny fikarohana web, ny toetr'andro, ny sary...
@@ -3012,9 +3015,9 @@ async function prepareChat(message, history, env, opts = {}) {
 
   if (localAuthors) messages.push({ role: "system", content: localAuthors });
 
-  await addKolontsaina(messages, message, env);
+  const fanampiny = (await addKolontsaina(messages, message, env)) || "";
 
-  messages.push({ role: "user", content: message });
+  messages.push({ role: "user", content: message + fanampiny });
 
   const profile = pickModelProfile(
     message,
