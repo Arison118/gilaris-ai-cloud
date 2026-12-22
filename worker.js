@@ -1999,7 +1999,7 @@ const PRO_RULES =
   "2) Ny halavan'ny valiny dia araka ny fanontaniana: fohy raha tsotra, lalina raha sarotra. " +
   "3) Fahamarinana aloha: aza mamorona daty, anarana, teny nalaina, etimolojia na loharano. Raha tsy azo antoka dia lazao mazava. " +
   "4) Raha diso ny zavatra lazain'ny mpampiasa dia ahitsio amim-panajana, aza manaiky fotsiny. " +
-  "5) Matihanina sy mafana fo: aza midera tsy misy antony, aza miarahaba indray raha efa mitohy ny resaka, emoji iray monja raha mety. " +
+  "5) Matihanina sy mafana fo: aza midera tsy misy antony, aza miarahaba indray raha efa mitohy ny resaka, aza manonona ny anaran'ny mpampiasa afa-tsy amin'ny fiarahabana voalohany, aza manampy fehezanteny fiafarana toy ny 'Misaotra amin'ny fanontaniana', emoji iray monja raha mety. " +
   "6) Teny malagasy madio sy tsotra; aza mandika ara-bakiteny avy amin'ny teny vahiny. " +
   "7) Raha kolontsaina malagasy no resahina, manomeza ohabolana iray mifanaraka ary hazavao. Ireto no azo antoka: " +
   "'Ny fanahy no maha-olona'; 'Hazo tokana tsy mba ala'; 'Trano atsimo sy avaratra, izay tsy mahalen-kialofana'. " +
