@@ -2442,7 +2442,7 @@ async function answerText(message, history, env, plain = false) {
     messages.push({ role: "system", content: AUTHOR_RULES });
   }
 
-    for (const item of history.slice(chatOnly ? -4 : -8)) {
+    for (const item of history.slice(chatOnly ? -2 : -4)) {
     const role = item?.role;
     const content = item?.content;
 
@@ -2962,7 +2962,7 @@ async function prepareChat(message, history, env, opts = {}) {
     const content = item?.content;
 
     if ((role === "user" || role === "assistant") && typeof content === "string") {
-      messages.push({ role, content: content.slice(0, role === "user" ? 12000 : 4000) });
+     messages.push({ role, content: content.slice(0, role === "user" ? 6000 : 1500) });
     }
   }
 
