@@ -2919,6 +2919,39 @@ async function streamWithFallback(chainName, payload, env, emit) {
   );
 }
 const KOLONTSAINA_RE = /ohabolana|oha-?pitenenana|hainteny|tenin-?drazana|fomban-?drazana|fihavanana|fahendrena|fahamarinana|ny marina|hoe marina|tena marina|rariny|hitsiny|heloka|andriamanitra|olombelona|fiaraha-monina|finoana|fitiavana|firaisan|fifanampiana/i;
+
+async function getAuthorsFromSupabase(message, env) {
+  const url = envText(env, "SUPABASE_URL", "").replace(/\/(rest|auth)\/v1.*$/, "").replace(/\/+$/, "");
+  const key = envText(env, "SUPABASE_ANON_KEY", "");
+  if (!url || !key) return null;
+
+  try {
+    const res = await fetch(url + "/rest/v1/rpc/hikaroka_mpanoratra", {
+      method: "POST",
+      headers: { apikey: key, "Content-Type": "application/json" },
+      body: JSON.stringify({ fanontaniana: String(message || "").slice(0, 500) })
+    });
+
+    if (!res.ok) {
+      console.log("mpanoratra erreur", res.status, await res.text());
+      return null;
+    }
+
+    const rows = await res.json();
+    console.log("mpanoratra rows", rows.length);
+    if (!rows.length) return null;
+
+    return (
+      "FAMPAHALALANA VOAMARINA AVY AMIN'NY TAHIRY (loharano voalohany momba ireto mpanoratra ireto; " +
+      "aza manampy zavatra tsy ao anatiny, ary raha tsy ao ny zavatra angatahina dia lazao fa tsy hita ao amin'ny tahiry):\n" +
+      rows.map(r => "- " + r.anarana + ": " + r.fampahalalana + " (Loharano: " + r.loharano + ")").join("\n")
+    );
+  } catch (e) {
+    console.log("mpanoratra exception", e.message);
+    return null;
+  }
+}
+
 async function addKolontsaina(messages, message, env) {
   const url = envText(env, "SUPABASE_URL", "").replace(/\/(rest|auth)\/v1.*$/, "").replace(/\/+$/, "");
   const key = envText(env, "SUPABASE_ANON_KEY", "");
@@ -3011,7 +3044,15 @@ async function prepareChat(message, history, env, opts = {}) {
   }
 
   if (AUTHOR_RE.test(topicText) || getLocalAuthorContext(topicText)) {
-    messages.push({ role: "system", content: AUTHOR_RULES });
+  
+  const dbAuthors = chatOnly ? null : await getAuthorsFromSupabase(message, env);
+
+  if (dbAuthors) {
+    messages.push({ role: "system", content: dbAuthors });
+
+    if (!(AUTHOR_RE.test(topicText) || getLocalAuthorContext(topicText))) {
+      messages.push({ role: "system", content: AUTHOR_RULES });
+    }
   }
 
   for (const item of history.slice(chatOnly ? -4 : -8)) {
@@ -3033,8 +3074,9 @@ async function prepareChat(message, history, env, opts = {}) {
     forced ||
     (opts.webSearch !== false &&
       (needsWebSearch(message) || AUTHOR_RE.test(message)) &&
-      !(KOLONTSAINA_RE.test(message) && !AUTHOR_RE.test(message)));
-
+      !(KOLONTSAINA_RE.test(message) && !AUTHOR_RE.test(message)) &&
+      !dbAuthors);
+  
   if ((!chatOnly || forced) && !weatherContext && wantSearch) {
     status("search");
 
@@ -3056,7 +3098,7 @@ async function prepareChat(message, history, env, opts = {}) {
     }
   }
 
-  if (!weatherContext && AUTHOR_RE.test(message)) {
+    if (!weatherContext && !dbAuthors && AUTHOR_RE.test(message)) {
     const wikiContext = await getAuthorWiki(meta.searchQuery || message);
 
     if (wikiContext) messages.push({ role: "system", content: wikiContext });
@@ -3084,7 +3126,7 @@ async function prepareChat(message, history, env, opts = {}) {
 
   const localAuthors = getLocalAuthorContext(message);
 
-  if (localAuthors) messages.push({ role: "system", content: localAuthors });
+  if (localAuthors && !dbAuthors) messages.push({ role: "system", content: localAuthors });
 
   const fanampiny = (await addKolontsaina(messages, message, env)) || "";
 
