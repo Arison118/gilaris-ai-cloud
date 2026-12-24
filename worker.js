@@ -2973,7 +2973,7 @@ async function getFokoContext(text, env) {
     if (!rows.length) return null;
     return "TAHIRY KOLONTSAINA MALAGASY. Fitsipika hentitra: izay voasoratra eto ambany ihany no lazao momba ny foko. " +
       "Raha tsy eto ny zavatra anontaniana (ohatra ny fady), dia lazao hoe « Mbola tsy ao amin'ny tahiry izany » ary aza mameno. " +
-      "Aza mamorona loharano.\n" +
+      "Aza mamorona loharano. Aza manitatra: fehezanteny fohy sy tsotra, araka ny voasoratra ihany.\n" +
       rows.map(r => "- " + r.foko + " (" + r.faritra + "): " + r.fampahalalana + " [Loharano: " + r.loharano + "]").join("\n");
   } catch (e) {
     console.log("foko exception", e.message);
@@ -3170,7 +3170,7 @@ async function prepareChat(message, history, env, opts = {}) {
     messages,
     chain: profile.chain,
     params: {
-      temperature: profile.temperature,
+      temperature: fokoData ? 0.2 : profile.temperature,
       reasoning_effort: profile.reasoning_effort,
       max_completion_tokens: profile.max_completion_tokens
     },
