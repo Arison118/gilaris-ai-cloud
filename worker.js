@@ -2952,6 +2952,32 @@ async function getAuthorsFromSupabase(message, env) {
   }
 }
 
+async function getFokoContext(text, env) {
+  const url = envText(env, "SUPABASE_URL", "").replace(/\/(rest|auth)\/v1.*$/, "").replace(/\/+$/, "");
+  const key = envText(env, "SUPABASE_ANON_KEY", "");
+  if (!url || !key) return null;
+  try {
+    const res = await fetch(url + "/rest/v1/rpc/hikaroka_foko", {
+      method: "POST",
+      headers: { apikey: key, "Content-Type": "application/json" },
+      body: JSON.stringify({ fanontaniana: String(text || "").slice(0, 800) }),
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!res.ok) {
+      console.log("foko erreur", res.status, await res.text());
+      return null;
+    }
+    const rows = await res.json();
+    if (!rows.length) return null;
+    return "TAHIRY KOLONTSAINA MALAGASY (io no loharano voalohany; aza mamorona fomba, fady na daty tsy ao anatiny; " +
+      "lazao fa mety hiova arakaraka ny tanàna sy ny fianakaviana ny fomba):\n" +
+      rows.map(r => "- " + r.foko + " (" + r.faritra + "): " + r.fampahalalana).join("\n");
+  } catch (e) {
+    console.log("foko exception", e.message);
+    return null;
+  }
+}
+
 async function addKolontsaina(messages, message, env) {
   const url = envText(env, "SUPABASE_URL", "").replace(/\/(rest|auth)\/v1.*$/, "").replace(/\/+$/, "");
   const key = envText(env, "SUPABASE_ANON_KEY", "");
@@ -3066,13 +3092,15 @@ async function prepareChat(message, history, env, opts = {}) {
   if (weatherContext) {
     messages.push({ role: "system", content: weatherContext });
   }
+ const fokoData = await getFokoContext(topicText, env);
+  if (fokoData) messages.push({ role: "system", content: fokoData });
 
   const wantSearch =
     forced ||
     (opts.webSearch !== false &&
       (needsWebSearch(message) || AUTHOR_RE.test(message)) &&
       !(KOLONTSAINA_RE.test(message) && !AUTHOR_RE.test(message)) &&
-      !dbAuthors);
+      !dbAuthors && !fokoData);
   
   if ((!chatOnly || forced) && !weatherContext && wantSearch) {
     status("search");
