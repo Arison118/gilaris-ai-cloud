@@ -3043,16 +3043,13 @@ async function prepareChat(message, history, env, opts = {}) {
     messages.push({ role: "system", content: FACT_RULES });
   }
 
-  if (AUTHOR_RE.test(topicText) || getLocalAuthorContext(topicText)) {
-  
-  const dbAuthors = chatOnly ? null : await getAuthorsFromSupabase(message, env);
+  const isAuthorTopic = Boolean(AUTHOR_RE.test(topicText) || getLocalAuthorContext(topicText));
+  const dbAuthors = isAuthorTopic && !chatOnly ? await getAuthorsFromSupabase(message, env) : null;
 
   if (dbAuthors) {
     messages.push({ role: "system", content: dbAuthors });
-
-    if (!(AUTHOR_RE.test(topicText) || getLocalAuthorContext(topicText))) {
-      messages.push({ role: "system", content: AUTHOR_RULES });
-    }
+  } else if (isAuthorTopic) {
+    messages.push({ role: "system", content: AUTHOR_RULES });
   }
 
   for (const item of history.slice(chatOnly ? -4 : -8)) {
