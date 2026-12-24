@@ -2971,9 +2971,9 @@ async function getFokoContext(text, env) {
     }
     const rows = await res.json();
     if (!rows.length) return null;
-    return "TAHIRY KOLONTSAINA MALAGASY (io no loharano voalohany; aza mamorona fomba, fady na daty tsy ao anatiny; " +
-      "lazao fa mety hiova arakaraka ny tanàna sy ny fianakaviana ny fomba):\n" +
-  // Ampiana ny loharano
+    return "TAHIRY KOLONTSAINA MALAGASY. Fitsipika hentitra: izay voasoratra eto ambany ihany no lazao momba ny foko. " +
+      "Raha tsy eto ny zavatra anontaniana (ohatra ny fady), dia lazao hoe « Mbola tsy ao amin'ny tahiry izany » ary aza mameno. " +
+      "Aza mamorona loharano.\n" +
       rows.map(r => "- " + r.foko + " (" + r.faritra + "): " + r.fampahalalana + " [Loharano: " + r.loharano + "]").join("\n");
   } catch (e) {
     console.log("foko exception", e.message);
