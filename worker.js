@@ -2973,7 +2973,8 @@ async function getFokoContext(text, env) {
     if (!rows.length) return null;
     return "TAHIRY KOLONTSAINA MALAGASY (io no loharano voalohany; aza mamorona fomba, fady na daty tsy ao anatiny; " +
       "lazao fa mety hiova arakaraka ny tanàna sy ny fianakaviana ny fomba):\n" +
-      rows.map(r => "- " + r.foko + " (" + r.faritra + "): " + r.fampahalalana).join("\n");
+  // Ampiana ny loharano
+      rows.map(r => "- " + r.foko + " (" + r.faritra + "): " + r.fampahalalana + " [Loharano: " + r.loharano + "]").join("\n");
   } catch (e) {
     console.log("foko exception", e.message);
     return null;
