@@ -2512,6 +2512,8 @@ async function answerText(message, history, env, plain = false) {
       });
     }
   }
+  const fokoData = await getFokoContext(topicText, env);
+  if (fokoData) messages.push({ role: "system", content: fokoData });
 
   let searched = false;
   let searchQuery = "";
@@ -2527,7 +2529,7 @@ async function answerText(message, history, env, plain = false) {
     });
   }
 
-    if (!chatOnly && !weatherContext && (needsWebSearch(message) || AUTHOR_RE.test(message))) {
+   if (!chatOnly && !weatherContext && !fokoData && (needsWebSearch(message) || AUTHOR_RE.test(message))) {
     searchQuery = await makeSearchQuery(message, history, env);
 
     const results = await webSearch(
