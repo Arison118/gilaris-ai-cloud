@@ -2424,6 +2424,26 @@ async function getAuthorsFromSupabase(message, env) {
   }
 }
 
+async function getValinyMarina(message, env) {
+  const url = envText(env, "SUPABASE_URL", "").replace(/\/(rest|auth)\/v1.*$/, "").replace(/\/+$/, "");
+  const key = envText(env, "SUPABASE_ANON_KEY", "");
+  if (!url || !key) return null;
+  try {
+    const res = await fetch(url + "/rest/v1/rpc/hikaroka_valiny", {
+      method: "POST",
+      headers: { apikey: key, "Content-Type": "application/json" },
+      body: JSON.stringify({ fanontaniana: message }),
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!res.ok) return null;
+    const valiny = await res.json();
+    return typeof valiny === "string" && valiny ? valiny : null;
+  } catch (e) {
+    console.log("valiny exception", e.message);
+    return null;
+  }
+}
+
 async function getFokoContext(text, env) {
   const url = envText(env, "SUPABASE_URL", "").replace(/\/(rest|auth)\/v1.*$/, "").replace(/\/+$/, "");
   const key = envText(env, "SUPABASE_ANON_KEY", "");
@@ -2441,10 +2461,14 @@ async function getFokoContext(text, env) {
     }
     const rows = await res.json();
     if (!rows.length) return null;
-    return "BASE LOCALE SUR LA CULTURE MALAGASY. Si la question ne porte pas sur ce sujet, ignore ce bloc. " +
-      "Sinon, réponds uniquement avec ce qui est écrit ci-dessous et seulement à ce qui est demandé, en phrases courtes et simples. " +
-      "Si l'information n'y est pas, dis « Mbola tsy ao amin'ny tahiry izany ». " +
-      "N'ajoute ni proverbe ni souhait, et ne devine jamais le sens d'un mot. Garde les nuances (varie selon la famille, plus toujours pratiqué).\n" +
+    return "BASE LOCALE SUR LA CULTURE MALAGASY. Si la question ne porte pas sur ce sujet, ignore ce bloc et réponds normalement. Sinon, règles strictes :\n" +
+      "1. La base est ta seule source. N'ajoute aucun fait, exemple, explication, proverbe ni souhait venant de tes connaissances.\n" +
+      "2. Recopie les phrases de la base avec leurs mots et leur orthographe. Tu peux seulement les découper ou les mettre en liste.\n" +
+      "3. Garde les noms, les nombres, l'ordre des étapes et les nuances (« mety », « ny sasany », « miova »).\n" +
+      "4. Réponds seulement à ce qui est demandé.\n" +
+      "5. Si l'information n'y est pas, écris « Mbola tsy ao amin'ny tahiry izany » et n'invente rien.\n" +
+      "6. Les quelques mots de liaison que tu ajoutes sont en malagasy officiel simple, ou dans la langue de l'utilisateur.\n" +
+      "BASE :\n" +
       rows.map(r => "- " + r.foko + " (" + r.faritra + "): " + r.fampahalalana + " [Loharano: " + r.loharano + "]").join("\n");
   } catch (e) {
     console.log("foko exception", e.message);
@@ -2743,12 +2767,18 @@ async function handleChatStream(request, env, ctx) {
       let meta = { sources: [], images: [], generatedImage: null, searched: false, searchQuery: "" };
       let promptChars = message.length;
       let answerChars = 0;
+      let direct = null;
 
       if (image) {
         const analyzed = await analyzeImage(image, env);
         await send("delta", { text: analyzed.reply });
         answerChars = analyzed.reply.length;
         result = { model: analyzed.models.join(","), usage: analyzed.usage, calls: analyzed.groq_api_calls };
+      } else if ((direct = await getValinyMarina(message, env))) {
+        await send("meta", { sources: [], images: [], generatedImage: null, searched: false, searchQuery: "" });
+        await send("delta", { text: direct });
+        answerChars = direct.length;
+        result = { model: "tahiry", usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }, calls: 0 };
       } else {
         const prepared = await prepareChat(message, history, env, {
           webSearch: webSearchFlag,
