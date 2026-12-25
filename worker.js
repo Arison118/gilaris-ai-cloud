@@ -2974,6 +2974,7 @@ async function getFokoContext(text, env) {
     return "TAHIRY KOLONTSAINA MALAGASY. Fitsipika hentitra: izay voasoratra eto ambany ihany no lazao momba ny foko. " +
       "Raha tsy eto ny zavatra anontaniana (ohatra ny fady), dia lazao hoe « Mbola tsy ao amin'ny tahiry izany » ary aza mameno. " +
       "Aza mamorona loharano. Aza manitatra: fehezanteny fohy sy tsotra, araka ny voasoratra ihany.\n" +
+      "Aza manampy ohabolana, teny nalaina na fanamarihana tsy ao amin'ity angona ity.\n" +
       rows.map(r => "- " + r.foko + " (" + r.faritra + "): " + r.fampahalalana + " [Loharano: " + r.loharano + "]").join("\n");
   } catch (e) {
     console.log("foko exception", e.message);
